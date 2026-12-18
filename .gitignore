@@ -8,3 +8,9 @@
 *.key
 *.p12
 *.pfx
+
+# Данные PostgreSQL и локальные файлы Python
+/infra/db_data/
+__pycache__/
+*.py[cod]
+.venv/
