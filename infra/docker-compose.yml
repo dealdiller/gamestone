@@ -19,6 +19,17 @@ x-ready: &ready
     condition: service_healthy
 
 services:
+  firstmail_check:
+    profiles: ["tools"]
+    image: gamestone-accounts-runtime:local
+    pull_policy: never
+    network_mode: none
+    read_only: true
+    command: python -m app.services.outlook_registrator
+    environment:
+      FIRSTMAIL_CREATE_URL: ${FIRSTMAIL_CREATE_URL:-}
+      FIRSTMAIL_API_KEY: ${FIRSTMAIL_API_KEY:-}
+
   postgres:
     image: postgres:14-alpine
     container_name: db_accounts
@@ -84,12 +95,13 @@ services:
       context: ..
       dockerfile: infra/backend/Dockerfile
     container_name: api_backend
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log
     volumes:
       - ./backend:/app:ro
     environment:
       <<: *app
       GAMESTONE_SUBMIT_TOKEN: ${GAMESTONE_SUBMIT_TOKEN:?Missing GAMESTONE_SUBMIT_TOKEN}
+      GAMESTONE_PUBLIC_ORIGIN: ${GAMESTONE_PUBLIC_ORIGIN:-}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on: *ready

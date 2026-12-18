@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ArrowLeft, Check, ChevronRight, FlaskConical, LoaderCircle, Plus, Search, X } from "lucide-react";
 import { group, labels, time, usePolling } from "../components/tasks";
 import NewTaskDialog from "../components/NewTaskDialog";
+import SteamAccount from "../components/SteamAccount";
 import TaskStatusCard from "../components/TaskStatusCard";
 
 const tabs = { all: "Все", working: "В работе", ready: "Готовые", failed: "Ошибки" };
@@ -25,6 +26,7 @@ function Header({ connected, loading }) {
       <span className={"connection " + (loading ? "waiting" : connected ? "online" : "offline")}>
         {loading ? "Проверка…" : connected ? "На связи" : "Нет связи"}
       </span>
+      <SteamAccount />
     </header>
   );
 }

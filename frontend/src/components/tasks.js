@@ -8,6 +8,8 @@ export const labels = {
   PENDING_EMAIL_CREATION: "Создание почты",
   PENDING_STEAM_CREATION: "Создание аккаунта Steam",
   PENDING_2FA_BINDING: "Привязка 2FA",
+  SIMULATED: "Симуляция завершена",
+  IMPORTED: "Импортировано",
   READY: "Готово",
   FAILED_QUEUE: "Очередь недоступна",
   FAILED_EMAIL_CREATION: "Ошибка почты",
@@ -16,7 +18,7 @@ export const labels = {
 };
 
 export function group(status) {
-  if (status === "READY") return "ready";
+  if (["READY", "SIMULATED", "IMPORTED"].includes(status)) return "ready";
   return status.startsWith("FAILED_") ? "failed" : "working";
 }
 

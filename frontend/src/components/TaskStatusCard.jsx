@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Check, Copy, LoaderCircle, RefreshCw, X } from "lucide-react";
 import { api, group, labels, time, usePolling } from "./tasks";
 
-function Event({ entry, latest }) {
+function Event({ entry, latest, guardStatus }) {
   const failure = group(entry.status) === "failed";
   const active = latest && group(entry.status) === "working";
   const Icon = failure ? X : active ? LoaderCircle : Check;
@@ -11,16 +11,19 @@ function Event({ entry, latest }) {
   const notes = {
     simulation: "Тестовый сбой. Повторите задачу.",
     broker: "Не удалось отправить задачу в очередь.",
-    imported: "Результат получен через API Gamestone.",
+    imported: "Тестовый импорт из Gamestone. Привязка Steam Guard не проверялась.",
     invalid_data: "Не удалось проверить данные задачи.",
     service_error: "Сбой учебного сервиса. Повторите задачу.",
+    unconfirmed: "Подтверждение привязки не получено.",
   };
+  const note = notes[entry.reason] ?? (["READY", "SIMULATED"].includes(entry.status) && guardStatus === "SIMULATED" ?
+    "Аккаунты не создавались. Steam Guard не подключался." : null);
   return (
     <li className={failure ? "failed" : active ? "working" : "ready"}>
       <span className="step"><Icon size={18} strokeWidth={2.6} aria-hidden /></span>
       <div>{name}</div>
       <time dateTime={entry.created_at}>{time(entry.created_at, true)}</time>
-      {entry.reason && <small>{notes[entry.reason]}</small>}
+      {note && <small>{note}</small>}
     </li>
   );
 }
@@ -70,12 +73,12 @@ export default function TaskStatusCard({ task, revision, onUpdated }) {
         </div>
         <span role="status" className={"badge " + group(status)}>{labels[status]}</span>
       </div>
-      <h3>История процесса</h3>
+      <h3>{task.source === "simulation" ? "История симуляции" : "История процесса"}</h3>
       {error && <p className="notice" role="alert">Не удалось обновить историю. Повторяем запрос.</p>}
       {!data && !error && <p className="hint">Загружаем историю…</p>}
       <ol className="history">
         {data?.logs.map((entry, i) => (
-          <Event key={i} entry={entry} latest={i === data.logs.length - 1} />
+          <Event key={i} entry={entry} latest={i === data.logs.length - 1} guardStatus={data.guard_status} />
         ))}
       </ol>
       {problem && <p className="notice" role="alert">{problem}</p>}

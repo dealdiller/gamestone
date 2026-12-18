@@ -49,7 +49,10 @@ def create_new_task(data: NewTask, db: Session = Depends(get_db)) -> TaskCreated
 @router.get("")
 def list_tasks(limit: int = Query(200, ge=1, le=500), offset: int = Query(0, ge=0),
                db: Session = Depends(get_db)) -> list[TaskView]:
-    columns = (Pairing.id, Pairing.email, Pairing.status, Pairing.attempt, Pairing.created_at, Pairing.updated_at)
+    columns = (
+        Pairing.id, Pairing.email, Pairing.status, Pairing.attempt, Pairing.created_at, Pairing.updated_at,
+        Pairing.details["source"].astext.label("source"),
+    )
     rows = db.execute(select(*columns).order_by(Pairing.created_at.desc(), Pairing.id.desc()).limit(limit).offset(offset))
     return [TaskView.model_validate(row) for row in rows]
 

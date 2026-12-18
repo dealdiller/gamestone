@@ -45,6 +45,7 @@ def recover_interrupted_tasks(**kwargs):
     with SessionLocal() as db:
         pending = db.execute(
             select(Pairing.id, Pairing.attempt).where(
+                Pairing.details["source"].astext == "simulation",
                 Pairing.status.in_([Status.NEW, Status.EMAIL, Status.STEAM, Status.GUARD])
             )
         ).all()

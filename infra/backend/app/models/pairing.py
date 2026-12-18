@@ -16,6 +16,9 @@ class Status(StrEnum):
     EMAIL = "PENDING_EMAIL_CREATION"
     STEAM = "PENDING_STEAM_CREATION"
     GUARD = "PENDING_2FA_BINDING"
+    SIMULATED = "SIMULATED"
+    IMPORTED = "IMPORTED"
+    # Readable for existing records. The demo never emits READY.
     READY = "READY"
     FAILED_QUEUE = "FAILED_QUEUE"
     FAILED_EMAIL = "FAILED_EMAIL_CREATION"
@@ -51,8 +54,21 @@ class Pairing(Base):
         self.events.append(PairingEvent(status=status, attempt=self.attempt, reason=reason))
 
     @property
+    def source(self) -> str | None:
+        return self.details.get("source")
+
+    @property
+    def guard_status(self) -> str:
+        # A legacy Gamestone import can have binding_status=READY. That is
+        # the sender's task status, never evidence of an authenticator.
+        if (self.source == "simulation" and self.status in (Status.SIMULATED, Status.READY)
+                and self.details.get("binding_status") == "SIMULATED"):
+            return "SIMULATED"
+        return "UNVERIFIED"
+
+    @property
     def can_retry(self) -> bool:
-        return self.status.startswith("FAILED_") and self.details.get("source") == "simulation"
+        return self.status.startswith("FAILED_") and self.source == "simulation"
 
     def __repr__(self) -> str:
         return f"<Pairing id={self.id} status={self.status}>"

@@ -16,6 +16,7 @@ from app.db.base_setup import SessionLocal
 from app.models.pairing import Pairing, Status
 from app.schemas import NewTask
 from app.security.encryption_handler import get_cipher
+from app.services.twofa_creator import SimulatedTwoFACreator
 from app.services.workflow_orchestrator import WorkflowOrchestrator
 
 TASKS = "/api/v1/tasks"
@@ -57,7 +58,7 @@ class WorkflowTests(unittest.TestCase):
         until = time.monotonic() + 60
         while time.monotonic() < until:
             current = self.request(f"{TASKS}/{task_id}/status")
-            if current["status"] == "READY" or current["status"].startswith("FAILED_"):
+            if current["status"] in ("SIMULATED", "IMPORTED", "READY") or current["status"].startswith("FAILED_"):
                 self.assertEqual(current["status"], expected)
                 return current
             time.sleep(0.5)
@@ -67,8 +68,10 @@ class WorkflowTests(unittest.TestCase):
         result = self.request(TASKS + "/new", {
             "email": self.email, "password": self.secret, "simulate_failure": "steam"
         }, expected=202)
+        self.assertEqual(result["source"], "simulation")
         tid = result["task_id"]
         failed = self.wait_for(tid, "FAILED_STEAM_CREATION")
+        self.assertEqual(failed["guard_status"], "UNVERIFIED")
         self.assertTrue(failed["can_retry"])
         self.assertEqual([e["status"] for e in failed["logs"]], [
             "NEW", "PENDING_EMAIL_CREATION", "PENDING_STEAM_CREATION", "FAILED_STEAM_CREATION"
@@ -76,11 +79,13 @@ class WorkflowTests(unittest.TestCase):
         path = f"{TASKS}/{tid}/retry"
         self.request(path, {}, expected=202)
         self.request(path, {}, expected=409)
-        success = self.wait_for(tid, "READY")
+        success = self.wait_for(tid, "SIMULATED")
+        self.assertEqual(success["source"], "simulation")
+        self.assertEqual(success["guard_status"], "SIMULATED")
         self.assertEqual(success["attempt"], 2)
         self.assertFalse(success["can_retry"])
         self.assertEqual([e["status"] for e in success["logs"]][4:], [
-            "NEW", "PENDING_EMAIL_CREATION", "PENDING_STEAM_CREATION", "PENDING_2FA_BINDING", "READY"
+            "NEW", "PENDING_EMAIL_CREATION", "PENDING_STEAM_CREATION", "PENDING_2FA_BINDING", "SIMULATED"
         ])
         self.request(path, {}, expected=409)
         with SessionLocal() as db:
@@ -93,7 +98,8 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(row.details["binding_status"], "SIMULATED")
             self.assertEqual(self.cipher.decrypt(row.password_encrypted, context=tid + ":password"), self.secret)
             self.assertTrue(self.cipher.decrypt(row.steam_guard_r_code_encrypted, context=tid + ":guard").startswith("demo-"))
-        self.request(TASKS)
+        tasks = self.request(TASKS)
+        self.assertEqual(next(t for t in tasks if t["id"] == tid)["source"], "simulation")
 
     def test_ingestion(self):
         tid = str(uuid4())
@@ -108,16 +114,85 @@ class WorkflowTests(unittest.TestCase):
             self.request(SUBMIT, {**payload, **invalid}, authorized=True, expected=422)
         received = self.request(SUBMIT, payload, expected=201, authorized=True)
         self.assertEqual(received["task_id"], tid)
+        self.assertEqual(received["guard_status"], "UNVERIFIED")
+        self.assertEqual(received["reported_status"], "READY")
+        self.assertEqual(received["final_status"], "IMPORTED")
         self.request("/gamestone/submit/", payload, expected=409, authorized=True)
         current = self.request(f"{TASKS}/{tid}/status")
+        self.assertEqual(current["source"], "gamestone")
+        self.assertEqual(current["status"], "IMPORTED")
+        self.assertEqual(current["logs"][0]["status"], "IMPORTED")
+        self.assertEqual(current["guard_status"], "UNVERIFIED")
         self.assertEqual(current["logs"][0]["reason"], "imported")
         self.assertFalse(current["can_retry"])
         with SessionLocal() as db:
             row = db.get(Pairing, tid)
+            self.assertEqual(row.details["binding_status"], "UNVERIFIED")
             self.assertNotEqual(row.password_encrypted, self.secret)
             self.assertNotEqual(row.steam_guard_r_code_encrypted, self.guard)
             self.assertEqual(self.cipher.decrypt(row.password_encrypted, context=tid + ":password"), self.secret)
             self.assertEqual(self.cipher.decrypt(row.steam_guard_r_code_encrypted, context=tid + ":guard"), self.guard)
+
+    def test_guard_never_treats_an_import_or_random_value_as_a_binding(self):
+        tid = str(uuid4())
+        item = Pairing(
+            id=tid, email=self.email, status=Status.READY, steam_id=f"demo-{tid}",
+            details={"source": "gamestone", "binding_status": "READY"},
+            steam_guard_r_code_encrypted=self.cipher.encrypt("demo-" + token_hex(8), context=tid + ":guard"),
+        )
+        guard = SimulatedTwoFACreator(self.cipher)
+        with self.assertRaises(ValueError):
+            guard.bind_steam_guard(item)
+        self.assertEqual(item.guard_status, "UNVERIFIED")
+        item.details = {"source": "simulation"}
+        for code in (token_hex(4), "demo-unexpected"):
+            item.steam_guard_r_code_encrypted = self.cipher.encrypt(code, context=tid + ":guard")
+            with self.assertRaises(ValueError):
+                guard.bind_steam_guard(item)
+            self.assertEqual(item.guard_status, "UNVERIFIED")
+
+    def test_demo_cannot_call_providers_even_when_keys_are_set(self):
+        tid = str(uuid4())
+        with SessionLocal() as db:
+            with db.begin():
+                row = Pairing(
+                    id=tid, email=self.email, attempt=1, details={"source": "simulation"},
+                    password_encrypted=self.cipher.encrypt(self.secret, context=tid + ":password"),
+                )
+                row.record(Status.NEW)
+                db.add(row)
+            with patch.dict(os.environ, FIRSTMAIL_API_KEY="test", STEAM_WEB_API_KEY="test",
+                            FIRSTMAIL_CREATE_URL="https://mail.example.test/create"), \
+                    patch("app.services.provider_http.HTTPSConnection") as connect:
+                WorkflowOrchestrator(db, self.cipher).run_full_cycle(tid, 1, delay=0)
+                connect.assert_not_called()
+            self.assertEqual(row.status, Status.SIMULATED)
+            self.assertEqual(row.guard_status, "SIMULATED")
+
+    def test_missing_or_unrelated_guard_result_fails_and_rolls_back(self):
+        for result in (False, None, {"success": 0}, {"success": 1}, Status.READY):
+            with self.subTest(result=result), SessionLocal() as db:
+                tid = str(uuid4())
+                with db.begin():
+                    row = Pairing(
+                        id=tid, email=self.email, attempt=1, details={"source": "simulation"},
+                        password_encrypted=self.cipher.encrypt(self.secret, context=tid + ":password"),
+                    )
+                    row.record(Status.GUARD)
+                    db.add(row)
+
+                def unconfirmed(item):
+                    item.details = {**item.details, "binding_status": "SUCCESS"}
+                    return result
+
+                with patch("app.services.twofa_creator.SimulatedTwoFACreator.bind_steam_guard",
+                           side_effect=unconfirmed):
+                    WorkflowOrchestrator(db, self.cipher).run_full_cycle(tid, 1, delay=0)
+                db.refresh(row)
+                self.assertEqual(row.status, Status.FAILED_GUARD)
+                self.assertEqual(row.guard_status, "UNVERIFIED")
+                self.assertNotIn("binding_status", row.details)
+                self.assertEqual(row.events[-1].reason, "unconfirmed")
 
     def test_queue_failure_is_visible_and_no_secret_in_message(self):
         with SessionLocal() as db, patch("app.controllers.tasks.publish", side_effect=OSError) as publish:
@@ -134,6 +209,8 @@ class WorkflowTests(unittest.TestCase):
         self.request(TASKS + "/not-a-uuid/status", expected=422)
         for email in ("invalid", "example@example.org", "bad name@example.test"):
             self.request(TASKS + "/new", {"email": email, "password": self.secret}, expected=422)
+        for extra in ({"mode": "live"}, {"source": "gamestone"}, {"guard_status": "VERIFIED"}):
+            self.request(TASKS + "/new", {"email": self.email, **extra}, expected=422)
 
     def test_stale_delivery_and_service_error(self):
         tid = str(uuid4())
@@ -153,7 +230,7 @@ class WorkflowTests(unittest.TestCase):
                 pairing.steam_id = "demo-invalid"
                 raise RuntimeError(self.secret)
 
-            with patch("app.services.steam_registrator.SteamRegistrator.register_steam_account",
+            with patch("app.services.steam_registrator.SimulatedSteamRegistrator.register_steam_account",
                        side_effect=fail_after_partial_write), self.assertLogs(level="ERROR") as captured:
                 WorkflowOrchestrator(db, self.cipher).run_full_cycle(tid, 2, delay=0)
             self.assertNotIn(self.secret, str(captured.output))

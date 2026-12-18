@@ -53,6 +53,7 @@ class TaskView(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     email: str
+    source: Literal["simulation", "gamestone"] | None
     status: Status
     attempt: int
     created_at: datetime
@@ -60,6 +61,7 @@ class TaskView(BaseModel):
 
 
 class TaskStatus(TaskView):
+    guard_status: Literal["SIMULATED", "UNVERIFIED"]
     logs: list[EventView] = Field(validation_alias="events")
     can_retry: bool
 
@@ -67,3 +69,4 @@ class TaskStatus(TaskView):
 class TaskCreated(BaseModel):
     task_id: UUID
     message: str
+    source: Literal["simulation"] = "simulation"

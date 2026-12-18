@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.controllers import gamestone_controller, tasks
+from app.controllers import gamestone_controller, steam, tasks
 from app.db.base_setup import engine
 from app.security.encryption_handler import get_cipher
 
@@ -26,11 +26,15 @@ async def lifespan(_: FastAPI):
     engine.dispose()
 
 
-app = FastAPI(title="AutoRegistrator Service", version="0.2.0", lifespan=lifespan,
-              description="Локальный учебный стенд. Только синтетические данные @example.test.")
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "fastapi_backend"])
+app = FastAPI(title="AutoRegistrator Service", version="0.3.0", lifespan=lifespan,
+              description="Вход через Steam подтверждает SteamID в браузере. Задачи используют только "
+                          "учебные данные @example.test. Их результаты — SIMULATED или IMPORTED.")
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=[
+    "fastapi_backend", *(host.split(":")[0] for host in steam.ORIGINS),
+])
 app.include_router(tasks.router)
 app.include_router(gamestone_controller.router)
+app.include_router(steam.router)
 
 
 @app.exception_handler(RequestValidationError)
