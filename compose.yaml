@@ -1,0 +1,12 @@
+name: gamestone-${APP_ENV:-local}
+services:
+  web:
+    build: .
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+    ports:
+      - "127.0.0.1:${PORT:-3000}:8080"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true

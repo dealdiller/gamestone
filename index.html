@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gamestone · Проверка сервера</title>
+  <link rel="icon" href="data:,">
+  <style>
+    * { box-sizing: border-box }
+    body {
+      margin: 0; min-height: 100svh; display: grid; place-items: center;
+      background: #f6f7f4; color: #192720; font: 16px system-ui, sans-serif;
+    }
+    main { width: min(440px, 88vw); padding: 40px 0 }
+    header, button, dt, dd { display: flex; align-items: center; gap: 10px }
+    header { font-weight: 700; font-size: 21px; letter-spacing: -.7px }
+    h1 { font-size: clamp(28px, 7.4vw, 38px); letter-spacing: -.045em; margin: 42px 0 10px }
+    h1::before {
+      content: ''; display: inline-block; margin: 0 16px 5px 5px; width: 12px; height: 12px;
+      background: var(--light, #939994); border-radius: 50%; box-shadow: 0 0 0 5px var(--halo, #e4e7e3);
+    }
+    [data-state="ok"] { --light: #168456; --halo: #d8f0e0 }
+    [data-state="error"] { --light: #be3b29; --halo: #f5dfd8 }
+    dl { margin: 28px 0; display: grid; grid-template-columns: 1fr auto; font-size: 15px }
+    dt, dd { border-top: 1px solid #daded8; margin: 0; padding: 15px 0 }
+    dt { color: #59655d }
+    dd { font: 15px ui-monospace, monospace; justify-content: end }
+    button {
+      justify-content: center; width: 100%; padding: 15px; border: 0; font: 600 16px system-ui;
+      border-radius: 12px; background: #183f31; color: white; cursor: pointer;
+    }
+    button:hover { background: #245b46 }
+    button:disabled { opacity: .65; cursor: wait }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+        <path fill="#194b38" d="M1 12 9 3h14l8 9-15 17z"/>
+        <path fill="#44a877" d="M1 12 9 3h14l8 9z"/>
+        <path fill="#94dab2" d="M9 12 16 3l7 9z"/>
+        <path fill="#28895c" d="M9 12h14l-7 17z"/>
+      </svg>
+      Gamestone
+    </header>
+    <h1 role="status">Проверяем связь</h1>
+    <dl>
+      <dt>Окружение</dt><dd id="environment">—</dd>
+      <dt>Время ответа</dt><dd id="latency">—</dd>
+      <dt>Последняя проверка</dt><dd id="time">—</dd>
+    </dl>
+    <button type="button">Проверить ещё раз</button>
+  </main>
+  <script>
+    const heading = document.querySelector('h1');
+    const button = document.querySelector('button');
+    async function check() {
+      button.disabled = true;
+      heading.dataset.state = 'pending';
+      heading.textContent = 'Проверяем связь';
+      const start = performance.now();
+      try {
+        const response = await fetch('/healthz', { signal: AbortSignal.timeout(5000) });
+        const data = await response.json();
+        if (!response.ok || data.status !== 'ok') throw new Error();
+        document.querySelector('#environment').textContent = data.environment;
+        document.querySelector('#latency').textContent = Math.round(performance.now() - start) + ' мс';
+        heading.dataset.state = 'ok';
+        heading.textContent = 'Сервер доступен';
+      } catch {
+        document.querySelector('#environment').textContent = '—';
+        document.querySelector('#latency').textContent = '—';
+        heading.dataset.state = 'error';
+        heading.textContent = 'Нет связи';
+      } finally {
+        document.querySelector('#time').textContent = new Date().toLocaleTimeString('ru-RU');
+        button.disabled = false;
+      }
+    }
+    button.addEventListener('click', check);
+    check();
+  </script>
+</body>
+</html>
