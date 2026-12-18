@@ -1,25 +1,26 @@
 import { useState } from "react";
-import { Check, Copy, LoaderCircle, RefreshCw, X } from "lucide-react";
-import { api, group, labels, time, usePolling } from "./tasks";
+import { Check, Copy, LoaderCircle, Minus, RefreshCw, X } from "lucide-react";
+import { api, group, statusLabel, time, usePolling } from "./tasks";
 
-function Event({ entry, latest, guardStatus }) {
+function Event({ entry, next, source, guardStatus }) {
   const failure = group(entry.status) === "failed";
-  const active = latest && group(entry.status) === "working";
-  const Icon = failure ? X : active ? LoaderCircle : Check;
-  const name = entry.status !== "NEW" ? labels[entry.status] :
+  const active = !next && group(entry.status) === "working";
+  const incomplete = next && next.attempt === entry.attempt && group(next.status) === "failed";
+  const Icon = failure ? X : active ? LoaderCircle : incomplete ? Minus : Check;
+  const name = entry.status !== "NEW" ? statusLabel(entry.status, source) :
     entry.attempt > 1 ? "Повторная попытка №" + entry.attempt : "Задача создана";
   const notes = {
-    simulation: "Тестовый сбой. Повторите задачу.",
+    simulation: next ? "Тестовый сбой первой попытки." : "Тестовый сбой. Повторите задачу.",
     broker: "Не удалось отправить задачу в очередь.",
     imported: "Тестовый импорт из Gamestone. Привязка Steam Guard не проверялась.",
     invalid_data: "Не удалось проверить данные задачи.",
-    service_error: "Сбой учебного сервиса. Повторите задачу.",
+    service_error: next ? "Сбой учебного сервиса." : "Сбой учебного сервиса. Повторите задачу.",
     unconfirmed: "Подтверждение привязки не получено.",
   };
   const note = notes[entry.reason] ?? (["READY", "SIMULATED"].includes(entry.status) && guardStatus === "SIMULATED" ?
     "Аккаунты не создавались. Steam Guard не подключался." : null);
   return (
-    <li className={failure ? "failed" : active ? "working" : "ready"}>
+    <li className={failure ? "failed" : active ? "working" : incomplete ? "incomplete" : "ready"}>
       <span className="step"><Icon size={18} strokeWidth={2.6} aria-hidden /></span>
       <div>{name}</div>
       <time dateTime={entry.created_at}>{time(entry.created_at, true)}</time>
@@ -71,14 +72,14 @@ export default function TaskStatusCard({ task, revision, onUpdated }) {
           </button>
           {copied && <span className="sr-only" role="status">ID скопирован</span>}
         </div>
-        <span role="status" className={"badge " + group(status)}>{labels[status]}</span>
+        <span role="status" className={"badge " + group(status)}>{statusLabel(status, task.source)}</span>
       </div>
       <h3>{task.source === "simulation" ? "История симуляции" : "История процесса"}</h3>
       {error && <p className="notice" role="alert">Не удалось обновить историю. Повторяем запрос.</p>}
       {!data && !error && <p className="hint">Загружаем историю…</p>}
       <ol className="history">
         {data?.logs.map((entry, i) => (
-          <Event key={i} entry={entry} latest={i === data.logs.length - 1} guardStatus={data.guard_status} />
+          <Event key={i} entry={entry} next={data.logs[i + 1]} source={data.source} guardStatus={data.guard_status} />
         ))}
       </ol>
       {problem && <p className="notice" role="alert">{problem}</p>}

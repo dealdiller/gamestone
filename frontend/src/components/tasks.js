@@ -17,6 +17,13 @@ export const labels = {
   FAILED_2FA_BINDING: "Ошибка 2FA",
 };
 
+export function statusLabel(status, source) {
+  // Before 0.3 the same status was used for simulations and imported results.
+  if (status === "READY" && source === "simulation") return labels.SIMULATED;
+  if (status === "READY" && source === "gamestone") return labels.IMPORTED;
+  return labels[status];
+}
+
 export function group(status) {
   if (["READY", "SIMULATED", "IMPORTED"].includes(status)) return "ready";
   return status.startsWith("FAILED_") ? "failed" : "working";

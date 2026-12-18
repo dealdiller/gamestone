@@ -4,7 +4,14 @@ Gamestone позволяет подтвердить существующий Ste
 
 ## Запуск
 
-Понадобятся Docker с Compose и Buildx, Make, curl и OpenSSL. Для нового Mac с Colima сначала настройте [профиль](#mac-с-colima). На этом Mac достаточно выполнить из корня проекта одну команду.
+Понадобятся Docker с Compose и Buildx, Make, curl и OpenSSL. Для нового Mac с Colima сначала настройте [профиль](#mac-с-colima). Если проекта ещё нет на компьютере, получите доступ к приватному репозиторию и склонируйте рабочую ветку.
+
+```sh
+git clone --branch codex/infra https://github.com/dealdiller/gamestone.git
+cd gamestone
+```
+
+Для запуска выполните из корня проекта одну команду.
 
 ```sh
 make infra-check

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ArrowLeft, Check, ChevronRight, FlaskConical, LoaderCircle, Plus, Search, X } from "lucide-react";
-import { group, labels, time, usePolling } from "../components/tasks";
+import { group, statusLabel, time, usePolling } from "../components/tasks";
 import NewTaskDialog from "../components/NewTaskDialog";
 import SteamAccount from "../components/SteamAccount";
 import TaskStatusCard from "../components/TaskStatusCard";
@@ -40,7 +40,7 @@ function TaskRow({ item, selected, onClick }) {
         <span className={"symbol " + kind}><Icon size={23} strokeWidth={2.6} aria-hidden /></span>
         <span className="summary">
           <strong title={item.email}>{item.email}</strong>
-          <span>{labels[item.status]}</span>
+          <span>{statusLabel(item.status, item.source)}</span>
         </span>
         <time dateTime={item.created_at}>{time(item.created_at)}</time>
         <ChevronRight className="chevron" aria-hidden />

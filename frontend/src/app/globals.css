@@ -78,6 +78,7 @@ li:last-child .task::after { display: none }
 .ready { --accent: #0b8c33; --light: #e3fbe8 }
 .failed { --accent: #c61d17; --light: #ffe8e6 }
 .working { --accent: #1a61a2; --light: #e8f2ff }
+.incomplete { --accent: var(--muted) }
 .symbol, .step { display: grid; place-items: center; color: var(--accent); border-radius: 50%; flex: none }
 .symbol { width: 2.2em; height: 2.2em; background: var(--light) }
 .symbol svg { width: 1.18em }
