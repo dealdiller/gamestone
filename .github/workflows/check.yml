@@ -19,8 +19,8 @@ jobs:
         run: make logs
       - if: always()
         run: make down
-      - run: make infra-check
+      - run: make infra-test
       - if: failure()
-        run: test ! -f infra/.env || make infra-logs
+        run: test ! -f infra/.env.local || make infra-logs
       - if: always()
-        run: test ! -f infra/.env || make infra-down
+        run: test ! -f infra/.env.local || make infra-down

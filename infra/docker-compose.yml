@@ -1,5 +1,23 @@
 name: gamestone-accounts
 
+x-database: &database
+  PGHOST: postgres
+  PGDATABASE: ${POSTGRES_DB:-accounts_db}
+  PGUSER: ${POSTGRES_USER:-reg_user}
+  PGPASSWORD: ${POSTGRES_PASSWORD:?Missing POSTGRES_PASSWORD}
+
+x-app: &app
+  <<: *database
+  REDIS_HOST: ${REDIS_HOST:-redis}
+  REDIS_PORT: ${REDIS_PORT:-6379}
+  SECRET_CIPHER_KEY: ${SECRET_CIPHER_KEY:?Missing SECRET_CIPHER_KEY}
+
+x-ready: &ready
+  migrate:
+    condition: service_completed_successfully
+  redis:
+    condition: service_healthy
+
 services:
   postgres:
     image: postgres:14-alpine
@@ -8,9 +26,9 @@ services:
       - ./db_data:/var/lib/postgresql/data
     environment:
       PGDATA: /var/lib/postgresql/data/pgdata
-      POSTGRES_DB: accounts_db
-      POSTGRES_USER: reg_user
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in infra/.env or run make infra-up}
+      POSTGRES_DB: ${POSTGRES_DB:-accounts_db}
+      POSTGRES_USER: ${POSTGRES_USER:-reg_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Missing POSTGRES_PASSWORD}
     ports:
       - "127.0.0.1:5432:5432"
     healthcheck:
@@ -35,25 +53,46 @@ services:
       retries: 12
     restart: always
 
+  migrate:
+    image: gamestone-accounts-runtime:local
+    pull_policy: never
+    command: python -m alembic upgrade head
+    environment: *database
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  celery_worker:
+    image: gamestone-accounts-runtime:local
+    pull_policy: never
+    command: celery -A app.celery_app:celery_app worker --pool=solo --loglevel=WARNING --without-gossip --without-mingle
+    environment: *app
+    depends_on: *ready
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.celery_app:celery_app inspect ping --destination celery@$$HOSTNAME --timeout 12 | grep -q pong"]
+      interval: 30s
+      start_period: 20s
+      start_interval: 4s
+      timeout: 18s
+      retries: 3
+    restart: always
+
   fastapi_backend:
-    build: ./backend
+    image: gamestone-accounts-runtime:local
+    build:
+      context: ..
+      dockerfile: infra/backend/Dockerfile
     container_name: api_backend
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     volumes:
       - ./backend:/app:ro
     environment:
-      PGHOST: postgres
-      PGDATABASE: accounts_db
-      PGUSER: reg_user
-      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in infra/.env or run make infra-up}
-      REDIS_HOST: redis
+      <<: *app
+      GAMESTONE_SUBMIT_TOKEN: ${GAMESTONE_SUBMIT_TOKEN:?Missing GAMESTONE_SUBMIT_TOKEN}
     ports:
       - "127.0.0.1:8000:8000"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+    depends_on: *ready
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=6).close()"]
       interval: 15s

@@ -1,0 +1,88 @@
+import { useState } from "react";
+import { Check, Copy, LoaderCircle, RefreshCw, X } from "lucide-react";
+import { api, group, labels, time, usePolling } from "./tasks";
+
+function Event({ entry, latest }) {
+  const failure = group(entry.status) === "failed";
+  const active = latest && group(entry.status) === "working";
+  const Icon = failure ? X : active ? LoaderCircle : Check;
+  const name = entry.status !== "NEW" ? labels[entry.status] :
+    entry.attempt > 1 ? "Повторная попытка №" + entry.attempt : "Задача создана";
+  const notes = {
+    simulation: "Тестовый сбой. Повторите задачу.",
+    broker: "Не удалось отправить задачу в очередь.",
+    imported: "Результат получен через API Gamestone.",
+    invalid_data: "Не удалось проверить данные задачи.",
+    service_error: "Сбой учебного сервиса. Повторите задачу.",
+  };
+  return (
+    <li className={failure ? "failed" : active ? "working" : "ready"}>
+      <span className="step"><Icon size={18} strokeWidth={2.6} aria-hidden /></span>
+      <div>{name}</div>
+      <time dateTime={entry.created_at}>{time(entry.created_at, true)}</time>
+      {entry.reason && <small>{notes[entry.reason]}</small>}
+    </li>
+  );
+}
+
+export default function TaskStatusCard({ task, revision, onUpdated }) {
+  const { data, error } = usePolling("/api/v1/tasks/" + task.id + "/status", revision);
+  const [copied, setCopied] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [problem, setProblem] = useState("");
+  const status = data && data.updated_at >= task.updated_at ? data.status : task.status;
+
+  async function copyId() {
+    try {
+      await navigator.clipboard.writeText(task.id);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setProblem("ID для копирования — " + task.id);
+    }
+  }
+
+  async function retry() {
+    setPending(true);
+    setProblem("");
+    try {
+      await api.post("/api/v1/tasks/" + task.id + "/retry");
+      onUpdated(task.id);
+    } catch (err) {
+      setProblem(err.response?.status === 409 ? "Эта задача уже запущена или завершена." :
+        "Не удалось отправить задачу. Проверьте очередь.");
+      onUpdated(task.id);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section className="details" aria-label="Карточка задачи">
+      <div className="identity">
+        <h2>{task.email}</h2>
+        <div className="identifier">
+          <span title={task.id}>ID {task.id.slice(0, 8)}</span>
+          <button type="button" className="copy" aria-label="Скопировать ID" onClick={copyId}>
+            {copied ? <Check size={19} /> : <Copy size={19} />}
+          </button>
+          {copied && <span className="sr-only" role="status">ID скопирован</span>}
+        </div>
+        <span role="status" className={"badge " + group(status)}>{labels[status]}</span>
+      </div>
+      <h3>История процесса</h3>
+      {error && <p className="notice" role="alert">Не удалось обновить историю. Повторяем запрос.</p>}
+      {!data && !error && <p className="hint">Загружаем историю…</p>}
+      <ol className="history">
+        {data?.logs.map((entry, i) => (
+          <Event key={i} entry={entry} latest={i === data.logs.length - 1} />
+        ))}
+      </ol>
+      {problem && <p className="notice" role="alert">{problem}</p>}
+      {data?.can_retry && group(status) === "failed" &&
+        <button type="button" className="retry" disabled={pending} onClick={retry}>
+          <RefreshCw size={22} aria-hidden />{pending ? "Отправляем…" : "Повторить задачу"}
+        </button>}
+    </section>
+  );
+}

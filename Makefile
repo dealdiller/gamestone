@@ -29,22 +29,27 @@ down:
 dev:
 	node --env-file-if-exists=.env --watch server.mjs
 
-INFRA = docker compose --env-file infra/.env -f infra/docker-compose.yml
+INFRA = docker compose --env-file infra/.env.local -f infra/docker-compose.yml
 
-.PHONY: infra-up infra-check infra-status infra-logs infra-down
-infra/.env:
-	@test ! -d infra/db_data/pgdata || { echo 'Восстановите infra/.env с исходным паролем базы'; exit 1; }
-	@set -eC; umask 077; password=$$(openssl rand -hex 32); printf 'POSTGRES_PASSWORD=%s\n' "$$password" > $@
+.PHONY: infra-up infra-check infra-status infra-logs infra-down infra-test
+infra/.env.local:
+	sh scripts/configure-infra.sh
 
-infra-up: docker-ready infra/.env
+infra-up: docker-ready infra/.env.local
 	$(INFRA) config --quiet
-	$(INFRA) up --build --wait --wait-timeout 120
-	@echo "http://127.0.0.1:8000/docs"
+	$(INFRA) build fastapi_backend
+	$(INFRA) up --no-build --wait --wait-timeout 120
+	@echo "http://127.0.0.1:8000/"
 
 infra-check: infra-up
 	curl -fsS --retry 3 --retry-connrefused --max-time 10 http://127.0.0.1:8000/healthz
 	@echo
 	curl -fsS --max-time 5 -o /dev/null http://127.0.0.1:8000/docs
+	curl -fsS --max-time 5 -o /dev/null http://127.0.0.1:8000/
+
+infra-test: infra-check
+	$(INFRA) exec -T fastapi_backend python -m unittest discover -s tests -v
+	$(INFRA) exec -T fastapi_backend python -m alembic check
 
 infra-status:
 	$(INFRA) ps

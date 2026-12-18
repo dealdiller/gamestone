@@ -1,0 +1,17 @@
+**
+!frontend/package*.json
+!frontend/next.config.mjs
+!frontend/src/
+!frontend/src/**
+!infra/backend/requirements.txt
+!infra/backend/app/
+!infra/backend/app/**/*.py
+!infra/backend/alembic.ini
+!infra/backend/migrations/
+!infra/backend/migrations/**/*.py
+!infra/backend/migrations/script.py.mako
+!infra/backend/tests/
+!infra/backend/tests/**/*.py
+**/.env*
+**/__pycache__/
+**/*.pyc
