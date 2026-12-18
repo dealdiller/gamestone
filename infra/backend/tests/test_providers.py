@@ -15,7 +15,8 @@ from app.services.steam_registrator import main as steam_main, resolve_steam_id
 
 TEST_PATH = "/test-only/outlook"
 CREATE_PATH = "app.services.outlook_registrator.OUTLOOK_CREATE_PATH"
-CONNECTION = "app.services.provider_http.HTTPSConnection"
+API_HOST = "app.services.outlook_registrator.FIRSTMAIL_API_HOST"
+CONNECTION = "app.services.provider_http._connect"
 
 
 class ProviderHandler(BaseHTTPRequestHandler):
@@ -74,6 +75,7 @@ class ProviderTests(unittest.TestCase):
         if expected_host == "firstmail.ltd":
             # Only supply a mock operation after pinning the transport to loopback.
             self.enterContext(patch(CREATE_PATH, TEST_PATH))
+            self.enterContext(patch(API_HOST, "firstmail.ltd"))
         return server
 
     def create(self):
@@ -97,13 +99,12 @@ class ProviderTests(unittest.TestCase):
                 self.assertIn("FIRSTMAIL_USERNAME", check())
             connect.assert_not_called()
 
-    def test_unverified_creation_url_cannot_receive_credentials(self):
+    def test_creation_path_comes_from_the_module_constant(self):
         with patch(CONNECTION) as connect:
-            for url in ("", "https://mail.example.test/create", "https://firstmail.ltd/api/v1/outlook/create"):
-                with patch.dict(os.environ, FIRSTMAIL_CREATE_URL=url):
-                    with self.assertRaisesRegex(ProviderError, "^outlook_creation_unavailable$"):
-                        self.create()
-            connect.assert_not_called()
+            server = self.start_server()
+            result = self.create()
+            self.assertEqual(server.received[0][0], TEST_PATH)
+            self.assertEqual(result["success"], True)
 
     def test_post_and_row_bound_encryption(self):
         server = self.start_server()
@@ -123,9 +124,13 @@ class ProviderTests(unittest.TestCase):
 
     def test_reject_missing_or_unsafe_configuration_before_connecting(self):
         with patch(CONNECTION) as connect, patch(CREATE_PATH, TEST_PATH):
+            base = dict(os.environ)
             for field in ("FIRSTMAIL_USERNAME", "FIRSTMAIL_API_KEY"):
                 for value in ("", " ", "user:token", "new\r\nX-Test: value", "tab\t", "in valid", "bad\x7f"):
-                    with self.subTest(field=field), patch.dict(os.environ, {field: value}):
+                    env = {**base, field: value}
+                    # Replace the whole environment so the untouched field is
+                    # overridden instead of merged by patch.dict.
+                    with self.subTest(field=field), patch.dict(os.environ, env, clear=True):
                         with self.assertRaisesRegex(ProviderError, "^invalid_configuration$"):
                             self.create()
             with self.assertRaisesRegex(ProviderError, "^invalid_input$"):

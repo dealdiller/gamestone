@@ -42,6 +42,7 @@ def run_full_cycle(task, pairing_id: str) -> None:
 @worker_ready.connect
 def recover_interrupted_tasks(**kwargs):
     # Also recovers a commit followed by a crash before broker publication.
+    # WAITING_CAPTCHA is deliberately excluded: the operator restarts it.
     with SessionLocal() as db:
         pending = db.execute(
             select(Pairing.id, Pairing.attempt).where(

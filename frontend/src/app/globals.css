@@ -25,7 +25,7 @@ input::placeholder { color: #54606e; opacity: 1 }
 svg { flex: none; display: block }
 time, .identifier { font: 1em/1.3 ui-monospace, "SFMono-Regular", Consolas, monospace; color: #303b49 }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
-.bar, .brand, .environment, .connection, .heading, .primary, .tabs, .task, .badge, .identifier, .retry, .search, .dialog-heading, .address, .close, .copy {
+.bar, .brand, .environment, .connection, .heading, .primary, .task, .badge, .identifier, .retry, .search, .dialog-heading, .address, .close, .copy {
   display: flex; align-items: center;
 }
 .bar {
@@ -56,11 +56,35 @@ h1 { font-size: 2.6em; font-weight: 765; line-height: 1.08; letter-spacing: -.02
 .search input { flex: 1; color: var(--ink) }
 .search input:focus-visible, .address input:focus-visible { outline: 0 }
 .search:focus-within, .address:focus-within { border-color: var(--focus); box-shadow: 0 0 0 2px #16896127 }
-.tabs { margin: .84em .23em 0; border-bottom: 1px solid var(--rule); gap: .28em }
-.tabs button { padding: .6em 1em; border-bottom: .22em solid transparent; margin-bottom: -1px; white-space: nowrap }
-.tabs button:hover, .load:hover { color: var(--green); background: #f3faf7 }
-.tabs button[aria-pressed=true] { border-color: var(--green); color: var(--green); font-weight: 680 }
-.scroll-list { overflow-y: auto; margin: 1.35em -.23em 0 0; max-height: max(22.4em, 100svh - 29em) }
+.registry-filters {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55em;
+  margin: .7em .4em 0;
+}
+.registry-filter { position: relative; min-width: 0 }
+.registry-filter select { cursor: pointer; font-size: .92em; min-height: 2.6em; padding: .46em 2em .46em .78em }
+.registry-filter svg { position: absolute; top: 50%; right: .56em; transform: translateY(-50%); pointer-events: none }
+.registry-summary {
+  display: flex; justify-content: space-between; align-items: center; gap: .5em;
+  margin: .35em .4em 0; border-bottom: 1px solid var(--rule); padding-block: .33em .6em;
+  font-size: .89em; color: var(--muted);
+}
+.report { text-align: right }
+.report-button { display: inline-flex; align-items: center; gap: .45em; color: var(--green); font-weight: 620; min-height: 2.3em }
+.report-button:disabled { color: var(--muted); cursor: default }
+.report-button:hover:not(:disabled), .load:hover { text-decoration: underline; text-underline-offset: .22em }
+.report [role=status] { display: block; color: #b0301e; font-size: .9em }
+.reset-small { display: none }
+.record-info {
+  display: flex; gap: .38em 1.15em; align-items: center; flex-wrap: wrap; color: var(--muted);
+  font-size: .88em; padding-top: 1em;
+}
+.record-info time { font: inherit; font-variant-numeric: tabular-nums; color: inherit }
+.review { --accent: #88510c; --light: #fff1d9 }
+.review-note {
+  border-left: .2em solid #b47419; padding: .6em .9em; margin-top: .95em;
+  background: #fff7e8; color: #71430a; font-size: .94em; line-height: 1.45;
+}
+.scroll-list { overflow-y: auto; margin: .65em -.23em 0 0; max-height: max(22.4em, 100svh - 31em) }
 .task {
   position: relative; gap: 1.05em; padding: .7em .8em .7em 1.24em;
   width: 100%; min-height: 4.48em; text-align: left;
@@ -150,8 +174,6 @@ form .primary { width: 100%; margin-top: 2em; min-height: 3.1em; font-size: 1.08
 
 @media (max-width: 1100px) {
   .workspace { grid-template-columns: 42% minmax(0,1fr) }
-  .tabs { justify-content: space-between; gap: 0 }
-  .tabs button { padding-inline: .65em }
   .details { padding-inline: 1.5em }
   .task { padding-inline: .65em; gap: .72em }
   .identity h2 { font-size: 1.5em }
@@ -163,7 +185,6 @@ form .primary { width: 100%; margin-top: 2em; min-height: 3.1em; font-size: 1.08
   .identity { row-gap: .74em }
   .workspace { grid-template-columns: 43% minmax(0,1fr) }
   .queue { padding-inline: .65em }
-  .tabs button { padding-inline: .4em }
   .history li { gap: .7em; padding-right: 0 }
   main { width: 96vw }
 }
@@ -182,8 +203,10 @@ form .primary { width: 100%; margin-top: 2em; min-height: 3.1em; font-size: 1.08
   .workspace { display: block; min-height: calc(100svh - 163px); border: 0; border-radius: 0 }
   .queue { padding: .3em 1.1em 1.5em; border: 0 }
   .search { min-height: 42px; margin: 0; gap: .7em }
-  .tabs { margin: .7em 0 0 }
-  .tabs button { padding: .72em .65em }
+  .registry-filters, .registry-summary { margin-inline: 0 }
+  .registry-filter select { min-height: 42px; font-size: 16px }
+  .report-button { min-height: 40px }
+  .reset-small { display: block }
   .scroll-list { max-height: none; overflow: visible; margin: .9em 0 0 }
   .task { gap: .82em; min-height: 70px; padding: .65em .15em .65em .35em }
   .task[aria-current=true] { box-shadow: none; background: white }
@@ -228,9 +251,53 @@ form .primary { width: 100%; margin-top: 2em; min-height: 3.1em; font-size: 1.08
   .heading { padding: 22px 14px }
   .queue, .show-details .details { padding-inline: 12px }
   .heading .primary { gap: 6px; font-size: 14px }
-  .tabs button { padding-inline: .5em }
   .task { gap: .6em }
   .badge { font-size: .84em }
   form { font-size: 14px }
   input, select { font-size: 16px }
+}
+
+.captcha { display: grid; gap: 1em; padding: 1em; border: 1px solid var(--line, #d4ded8); border-radius: 12px; background: var(--card, #fff) }
+.captcha img { border-radius: 8px; border: 1px solid var(--line, #d4ded8); background: #fff }
+.captcha form { display: flex; gap: .75em; flex-wrap: wrap; align-items: stretch }
+.captcha input { flex: 1 1 12em; min-width: 0 }
+
+.accounts-table {
+  margin-top: 1em;
+  overflow-x: auto;
+}
+
+.accounts-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+}
+
+.accounts-table th,
+.accounts-table td {
+  padding: 0.75em 1em;
+  text-align: left;
+  border-bottom: 1px solid var(--rule);
+}
+
+.accounts-table th {
+  font-weight: 600;
+  background: var(--surface-2);
+}
+
+.accounts-table code {
+  font-family: var(--mono);
+  font-size: 0.95em;
+  padding: 0.2em 0.4em;
+  background: var(--surface-2);
+  border-radius: 3px;
+}
+
+.accounts-table a {
+  color: var(--focus);
+  text-decoration: none;
+}
+
+.accounts-table a:hover {
+  text-decoration: underline;
 }

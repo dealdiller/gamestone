@@ -16,8 +16,10 @@ class Status(StrEnum):
     EMAIL = "PENDING_EMAIL_CREATION"
     STEAM = "PENDING_STEAM_CREATION"
     GUARD = "PENDING_2FA_BINDING"
+    CAPTCHA = "WAITING_CAPTCHA"
     SIMULATED = "SIMULATED"
     IMPORTED = "IMPORTED"
+    LIVE = "LIVE"
     # Readable for existing records. The demo never emits READY.
     READY = "READY"
     FAILED_QUEUE = "FAILED_QUEUE"
@@ -61,6 +63,8 @@ class Pairing(Base):
     def guard_status(self) -> str:
         # A legacy Gamestone import can have binding_status=READY. That is
         # the sender's task status, never evidence of an authenticator.
+        if self.source == "live" and self.details.get("binding_status") == "LIVE":
+            return "LIVE"
         if (self.source == "simulation" and self.status in (Status.SIMULATED, Status.READY)
                 and self.details.get("binding_status") == "SIMULATED"):
             return "SIMULATED"
@@ -68,7 +72,12 @@ class Pairing(Base):
 
     @property
     def can_retry(self) -> bool:
-        return self.status.startswith("FAILED_") and self.source == "simulation"
+        return self.status.startswith("FAILED_") and self.source in ("simulation", "live")
+
+    @property
+    def captcha(self) -> dict:
+        value = self.details.get("captcha")
+        return value if isinstance(value, dict) else {}
 
     def __repr__(self) -> str:
         return f"<Pairing id={self.id} status={self.status}>"

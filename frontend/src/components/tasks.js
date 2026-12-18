@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
+import { classify, needsAttention, results } from "./state-report.mjs";
 
 export const api = axios.create({ timeout: 12000 });
 
@@ -8,6 +9,8 @@ export const labels = {
   PENDING_EMAIL_CREATION: "Создание почты",
   PENDING_STEAM_CREATION: "Создание аккаунта Steam",
   PENDING_2FA_BINDING: "Привязка 2FA",
+  WAITING_CAPTCHA: "Ждёт капчу",
+  LIVE: "Завершено (внешняя)",
   SIMULATED: "Симуляция завершена",
   IMPORTED: "Импортировано",
   READY: "Готово",
@@ -17,16 +20,17 @@ export const labels = {
   FAILED_2FA_BINDING: "Ошибка 2FA",
 };
 
-export function statusLabel(status, source) {
-  // Before 0.3 the same status was used for simulations and imported results.
-  if (status === "READY" && source === "simulation") return labels.SIMULATED;
-  if (status === "READY" && source === "gamestone") return labels.IMPORTED;
-  return labels[status];
+export function statusLabel(status, source, updated_at, now) {
+  const task = { status, source, updated_at };
+  const kind = classify(task, now);
+  if (kind === "review") return needsAttention(task, now) ? "Нет обновлений" : "Нужна проверка";
+  if (kind === "simulated" || kind === "imported") return results[kind];
+  return labels[status] ?? results[kind];
 }
 
-export function group(status) {
-  if (["READY", "SIMULATED", "IMPORTED"].includes(status)) return "ready";
-  return status.startsWith("FAILED_") ? "failed" : "working";
+export function group(status, source, updated_at, now) {
+  const kind = classify({ status, source, updated_at }, now);
+  return kind === "simulated" || kind === "imported" ? "ready" : kind;
 }
 
 const shortTime = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
@@ -36,8 +40,13 @@ export function time(value, seconds = false) {
   return (seconds ? longTime : shortTime).format(new Date(value));
 }
 
+async function fetchOne(path, signal) {
+  const { data } = await api.get(path, { signal });
+  return data;
+}
+
 // Only one in-flight request per resource. Abort it when the selected task changes.
-export function usePolling(path, revision) {
+export function usePolling(path, revision, load = fetchOne) {
   const [snapshot, setSnapshot] = useState(null);
   useEffect(() => {
     if (!path) return;
@@ -46,11 +55,11 @@ export function usePolling(path, revision) {
     let timer;
     async function refresh() {
       try {
-        const { data } = await api.get(path, { signal });
-        if (!signal.aborted) setSnapshot({ path, data, error: false });
+        const data = await load(path, signal);
+        if (!signal.aborted) setSnapshot({ path, data, error: false, receivedAt: Date.now() });
       } catch {
         if (!signal.aborted) {
-          setSnapshot(old => ({ path, data: old?.path === path ? old.data : null, error: true }));
+          setSnapshot(old => old?.path === path ? { ...old, error: true } : { path, error: true });
         }
       } finally {
         if (!signal.aborted) timer = setTimeout(refresh, 5000);
@@ -61,6 +70,6 @@ export function usePolling(path, revision) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [path, revision]);
+  }, [path, revision, load]);
   return snapshot?.path === path ? snapshot : {};
 }

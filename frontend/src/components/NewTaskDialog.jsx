@@ -34,6 +34,7 @@ export default function NewTaskDialog({ onClose, onCreated }) {
     const address = key => fields.get(key) ? fields.get(key).toLowerCase() + "@example.test" : null;
     const email = address("email");
     const backup = address("backup");
+    const count = Number(fields.get("count") || 1);
     if (backup === email) {
       setProblem("Укажите разные имена ящиков.");
       return;
@@ -42,7 +43,7 @@ export default function NewTaskDialog({ onClose, onCreated }) {
     setProblem("");
     try {
       const { data } = await api.post("/api/v1/tasks/new", {
-        email, backup_email: backup, simulate_failure: fields.get("scenario") || null,
+        email, backup_email: backup, count, simulate_failure: fields.get("scenario") || null,
       });
       onCreated(data.task_id);
     } catch (err) {
@@ -68,6 +69,10 @@ export default function NewTaskDialog({ onClose, onCreated }) {
         <p className="hint">Учебный запуск без создания реальных аккаунтов.</p>
         <Address name="email" required />
         <Address name="backup" />
+        <label>
+          Количество задач
+          <input name="count" type="number" min="1" max="50" defaultValue="1" required />
+        </label>
         <label>
           Сценарий
           <div className="scenario">

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models.pairing import Pairing, Status
 from app.security.encryption_handler import EncryptionHandler
+from app.services.live_workflow_orchestrator import LiveWorkflowOrchestrator
 from app.services.outlook_registrator import SimulatedOutlookRegistrator
 from app.services.steam_registrator import SimulatedSteamRegistrator
 from app.services.twofa_creator import SimulatedTwoFACreator
@@ -20,6 +21,7 @@ class UnconfirmedBinding(Exception):
 class WorkflowOrchestrator:
     def __init__(self, db: Session, cipher: EncryptionHandler):
         self.db = db
+        self.cipher = cipher
         self.steps = {
             Status.EMAIL: (
                 "email", SimulatedOutlookRegistrator(cipher).register_outlook_email, Status.STEAM, Status.FAILED_EMAIL
@@ -35,6 +37,19 @@ class WorkflowOrchestrator:
     def run_full_cycle(self, pairing_id: str, attempt: int, *, delay: float = 2) -> None:
         # Each transition and its event are atomic. A redelivery can resume a
         # pending step. An old message cannot advance a newer attempt.
+        if LiveWorkflowOrchestrator.enabled():
+            # A live row only runs the real cycle. A simulation row only runs
+            # the local simulator. The source decides, not the flag.
+            with self.db.begin():
+                probe = self.db.get(Pairing, pairing_id)
+            if probe is not None and probe.source == "live":
+                LiveWorkflowOrchestrator(self.db, self.cipher).run_full_cycle(pairing_id, attempt)
+            elif probe is None or probe.source == "simulation":
+                self._run_simulation(pairing_id, attempt, delay=delay)
+            return
+        self._run_simulation(pairing_id, attempt, delay=delay)
+
+    def _run_simulation(self, pairing_id: str, attempt: int, *, delay: float = 2) -> None:
         while True:
             with self.db.begin():
                 item = self.db.get(Pairing, pairing_id, with_for_update=True, populate_existing=True)

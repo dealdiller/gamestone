@@ -3,6 +3,8 @@
 !frontend/next.config.mjs
 !frontend/src/
 !frontend/src/**
+!frontend/tests/
+!frontend/tests/*.test.mjs
 !infra/backend/requirements.txt
 !infra/backend/app/
 !infra/backend/app/**/*.py

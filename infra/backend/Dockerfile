@@ -6,7 +6,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit --no
 
 FROM ui-deps AS ui
 COPY frontend/ ./
-RUN npm run build
+RUN npm test && npm run build
 
 FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS python-deps
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1

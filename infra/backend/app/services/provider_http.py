@@ -6,6 +6,11 @@ from typing import Literal
 MAX_RESPONSE_BYTES = 64 * 1024
 
 
+def _connect(host: str, *, timeout: int):
+    """Seam for loopback tests. Production keeps the real HTTPS transport."""
+    return HTTPSConnection(host, timeout=timeout)
+
+
 class ProviderError(Exception):
     """Only expose stable codes. URLs, headers and responses may contain secrets."""
 
@@ -29,7 +34,7 @@ def request_json(
     try:
         # Never forward credentials across a redirect. A timed-out POST may
         # already have succeeded, so the transport must not replay requests.
-        with closing(HTTPSConnection(host, timeout=20)) as connection:
+        with closing(_connect(host, timeout=20)) as connection:
             connection.request(method, path, body, request_headers)
             with connection.getresponse() as response:
                 if not 200 <= response.status < 300:

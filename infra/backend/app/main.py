@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.controllers import gamestone_controller, steam, tasks
+from app.controllers import export_controller, gamestone_controller, steam, tasks
 from app.db.base_setup import engine
 from app.security.encryption_handler import get_cipher
 
@@ -35,6 +35,7 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=[
 app.include_router(tasks.router)
 app.include_router(gamestone_controller.router)
 app.include_router(steam.router)
+app.include_router(export_controller.router)
 
 
 @app.exception_handler(RequestValidationError)
