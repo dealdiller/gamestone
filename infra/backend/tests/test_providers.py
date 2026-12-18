@@ -13,7 +13,8 @@ from app.services.outlook_registrator import OutlookRegistrator
 from app.services.provider_http import ProviderError
 from app.services.steam_registrator import main as steam_main, resolve_steam_id
 
-ENDPOINT = "https://mail.example.test/v1/outlook/create"
+TEST_PATH = "/test-only/outlook"
+CREATE_PATH = "app.services.outlook_registrator.OUTLOOK_CREATE_PATH"
 CONNECTION = "app.services.provider_http.HTTPSConnection"
 
 
@@ -23,7 +24,8 @@ class ProviderHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
-        self.server.received.append((self.path, self.headers.get_content_type(), json.loads(body)))
+        self.server.received.append((self.path, self.headers.get_content_type(), self.headers.get("X-API-KEY"),
+                                     json.loads(body)))
         self.reply()
 
     def do_GET(self):
@@ -47,12 +49,13 @@ class ProviderTests(unittest.TestCase):
         self.cipher = EncryptionHandler(base64.b64encode(os.urandom(32)).decode())
         self.row = str(uuid4())
         self.key = "test-only-key"
+        self.username = "TestName"
         self.email, self.backup = "inbox@example.test", "reserve@example.test"
         self.password = "Тестовый-пароль-" + uuid4().hex
         self.success = {"success": True, "email": self.email, "password": self.password}
-        self.enterContext(patch.dict(os.environ, FIRSTMAIL_API_KEY=self.key, FIRSTMAIL_CREATE_URL=ENDPOINT))
+        self.enterContext(patch.dict(os.environ, FIRSTMAIL_API_KEY=self.key, FIRSTMAIL_USERNAME=self.username))
 
-    def start_server(self, expected_host="mail.example.test"):
+    def start_server(self, expected_host="firstmail.ltd"):
         server = self.enterContext(HTTPServer(("127.0.0.1", 0), ProviderHandler))
         server.received, server.status, server.extra_length = [], 201, 0
         server.content_type = "application/json; charset=utf-8"
@@ -68,6 +71,9 @@ class ProviderTests(unittest.TestCase):
             return HTTPConnection(*server.server_address, timeout=timeout)
 
         self.enterContext(patch(CONNECTION, side_effect=loopback))
+        if expected_host == "firstmail.ltd":
+            # Only supply a mock operation after pinning the transport to loopback.
+            self.enterContext(patch(CREATE_PATH, TEST_PATH))
         return server
 
     def create(self):
@@ -78,20 +84,32 @@ class ProviderTests(unittest.TestCase):
     def test_local_configuration_check_never_discloses_credentials_or_connects(self):
         with patch(CONNECTION) as connect:
             check = OutlookRegistrator.check_configuration
-            self.assertIn("Ключ задан", check())
+            self.assertIn("X-API-KEY", check())
+            self.assertNotIn(self.username, check())
             self.assertNotIn(self.key, check())
-            with patch.dict(os.environ, FIRSTMAIL_CREATE_URL=ENDPOINT + "?key=" + self.key):
+            with patch.dict(os.environ, FIRSTMAIL_API_KEY=self.username + ":" + self.key):
                 self.assertIn("Проверьте формат", check())
                 self.assertNotIn(self.key, check())
+                self.assertNotIn(self.username, check())
             with patch.dict(os.environ, FIRSTMAIL_API_KEY=""):
                 self.assertIn("FIRSTMAIL_API_KEY", check())
+            with patch.dict(os.environ, FIRSTMAIL_USERNAME=""):
+                self.assertIn("FIRSTMAIL_USERNAME", check())
+            connect.assert_not_called()
+
+    def test_unverified_creation_url_cannot_receive_credentials(self):
+        with patch(CONNECTION) as connect:
+            for url in ("", "https://mail.example.test/create", "https://firstmail.ltd/api/v1/outlook/create"):
+                with patch.dict(os.environ, FIRSTMAIL_CREATE_URL=url):
+                    with self.assertRaisesRegex(ProviderError, "^outlook_creation_unavailable$"):
+                        self.create()
             connect.assert_not_called()
 
     def test_post_and_row_bound_encryption(self):
         server = self.start_server()
         result = self.create()
-        self.assertEqual(server.received, [("/v1/outlook/create", "application/json", {
-            "api_key": self.key, "email": self.email, "backup_email": self.backup,
+        self.assertEqual(server.received, [(TEST_PATH, "application/json", f"{self.username}:{self.key}", {
+            "email": self.email, "backup_email": self.backup,
         })])
         self.assertEqual(set(result), {"email", "success", "encrypted_password"})
         self.assertEqual(result["email"], self.email)
@@ -104,16 +122,12 @@ class ProviderTests(unittest.TestCase):
             self.cipher.decrypt(encrypted, context="different:password")
 
     def test_reject_missing_or_unsafe_configuration_before_connecting(self):
-        with patch(CONNECTION) as connect:
-            for url in ("", "http://mail.example.test/path", ENDPOINT + "?key=secret",
-                        "https://user:pw@mail.example.test/path", "https://mail.example.test:99999/path",
-                        ENDPOINT + "#fragment", ENDPOINT + "\nnext", "https://mail.example.test//other"):
-                with self.subTest(url=url), patch.dict(os.environ, FIRSTMAIL_CREATE_URL=url):
-                    with self.assertRaisesRegex(ProviderError, "^invalid_configuration$"):
-                        self.create()
-            with patch.dict(os.environ, FIRSTMAIL_API_KEY=" "):
-                with self.assertRaisesRegex(ProviderError, "^invalid_configuration$"):
-                    self.create()
+        with patch(CONNECTION) as connect, patch(CREATE_PATH, TEST_PATH):
+            for field in ("FIRSTMAIL_USERNAME", "FIRSTMAIL_API_KEY"):
+                for value in ("", " ", "user:token", "new\r\nX-Test: value", "tab\t", "in valid", "bad\x7f"):
+                    with self.subTest(field=field), patch.dict(os.environ, {field: value}):
+                        with self.assertRaisesRegex(ProviderError, "^invalid_configuration$"):
+                            self.create()
             with self.assertRaisesRegex(ProviderError, "^invalid_input$"):
                 OutlookRegistrator(self.cipher).register_outlook_email(self.email, None, pairing_id="bad")
             connect.assert_not_called()
@@ -161,7 +175,7 @@ class ProviderTests(unittest.TestCase):
 
     def test_transport_errors_hide_secrets_and_do_not_retry(self):
         for error, code in ((TimeoutError, "timeout"), (OSError, "transport_error")):
-            with patch(CONNECTION, side_effect=error(self.key + self.password)) as connect:
+            with patch(CONNECTION, side_effect=error(self.key + self.password)) as connect, patch(CREATE_PATH, TEST_PATH):
                 with self.assertRaisesRegex(ProviderError, f"^{code}$"):
                     self.create()
                 connect.assert_called_once()

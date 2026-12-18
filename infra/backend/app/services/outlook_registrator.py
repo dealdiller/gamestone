@@ -1,5 +1,4 @@
 import os
-from urllib.parse import urlsplit
 from uuid import UUID
 
 from app.models.pairing import Pairing
@@ -7,57 +6,55 @@ from app.security.encryption_handler import EncryptionHandler
 from app.services.provider_http import ProviderError, request_json
 
 
+# https://firstmail.ltd/developers/api/ documents authentication, but there
+# is no published Outlook creation operation. No URL can be supplied via env.
+FIRSTMAIL_HOST = "firstmail.ltd"
+OUTLOOK_CREATE_PATH: str | None = None
+
+
 class OutlookRegistrator:
-    """One T7 request using the proposed JSON contract. No default provider URL."""
+    """The proposed T7 exchange is only exercised by local contract tests."""
 
     def __init__(self, enc_handler: EncryptionHandler):
         self.cipher = enc_handler
-        self._host, self._path, self._key = self._configuration()
 
     @staticmethod
-    def _configuration() -> tuple[str, str, str]:
-        key = os.getenv("FIRSTMAIL_API_KEY", "").strip()
-        url = os.getenv("FIRSTMAIL_CREATE_URL", "").strip()
-        try:
-            target = urlsplit(url)
-            if (
-                not key or target.scheme != "https" or not target.hostname
-                or target.username is not None or target.port not in (None, 443)
-                or not target.path.startswith("/") or target.path.startswith("//")
-                or target.query or target.fragment
-                or any(ord(char) <= 32 or ord(char) >= 127 for char in url)
-                or "\\" in url
-            ):
-                raise ValueError
-        except ValueError:
-            raise ProviderError("invalid_configuration") from None
-        return target.hostname, target.path, key
+    def _api_headers() -> dict[str, str]:
+        username = os.getenv("FIRSTMAIL_USERNAME", "")
+        token = os.getenv("FIRSTMAIL_API_KEY", "")
+        for value in (username, token):
+            if not value or ":" in value or any(not 33 <= ord(char) <= 126 for char in value):
+                raise ProviderError("invalid_configuration")
+        return {"X-API-KEY": f"{username}:{token}"}
 
     @classmethod
     def check_configuration(cls) -> str:
         """Local syntax check only. Never display settings or contact the provider."""
-        missing = [name for name in ("FIRSTMAIL_CREATE_URL", "FIRSTMAIL_API_KEY")
+        missing = [name for name in ("FIRSTMAIL_USERNAME", "FIRSTMAIL_API_KEY")
                    if not os.getenv(name, "").strip()]
         if missing:
             return "Не заполнены поля " + ", ".join(missing) + "."
         try:
-            cls._configuration()
+            cls._api_headers()
         except ProviderError:
-            return "Проверьте формат FIRSTMAIL_CREATE_URL. Нужен HTTPS-адрес без параметров."
-        return "Ключ задан, формат URL корректен. Принадлежность адреса и действие ключа не проверялись."
+            return "Проверьте формат логина и токена. Укажите их отдельно, без пробелов и двоеточий."
+        return "Логин и токен заданы. Формат заголовка X-API-KEY проверен локально."
 
     def register_outlook_email(
         self, email: str, backup_email: str | None, *, pairing_id: str
     ) -> dict:
+        if OUTLOOK_CREATE_PATH is None:
+            raise ProviderError("outlook_creation_unavailable")
         try:
             if (str(UUID(pairing_id)) != pairing_id or not isinstance(email, str)
                     or not email.strip() or (backup_email is not None and not isinstance(backup_email, str))):
                 raise ValueError
         except (ValueError, AttributeError, TypeError):
             raise ProviderError("invalid_input") from None
-        data = request_json("POST", self._host, self._path, payload={
-            "email": email, "backup_email": backup_email, "api_key": self._key,
-        })
+        data = request_json(
+            "POST", FIRSTMAIL_HOST, OUTLOOK_CREATE_PATH,
+            payload={"email": email, "backup_email": backup_email}, headers=self._api_headers(),
+        )
         if data.get("success") is not True:
             raise ProviderError("creation_unconfirmed")
         if data.get("email") != email:
@@ -87,4 +84,4 @@ class SimulatedOutlookRegistrator:
 
 if __name__ == "__main__":
     print(OutlookRegistrator.check_configuration())
-    print("Проверка без сети. Ящики не создавались.")
+    print("Проверка без сети. Действительность токена не проверялась. Создание Outlook отключено.")

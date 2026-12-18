@@ -27,7 +27,7 @@ services:
     read_only: true
     command: python -m app.services.outlook_registrator
     environment:
-      FIRSTMAIL_CREATE_URL: ${FIRSTMAIL_CREATE_URL:-}
+      FIRSTMAIL_USERNAME: ${FIRSTMAIL_USERNAME:-}
       FIRSTMAIL_API_KEY: ${FIRSTMAIL_API_KEY:-}
 
   postgres:

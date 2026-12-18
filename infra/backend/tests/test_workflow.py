@@ -162,7 +162,7 @@ class WorkflowTests(unittest.TestCase):
                 row.record(Status.NEW)
                 db.add(row)
             with patch.dict(os.environ, FIRSTMAIL_API_KEY="test", STEAM_WEB_API_KEY="test",
-                            FIRSTMAIL_CREATE_URL="https://mail.example.test/create"), \
+                            FIRSTMAIL_USERNAME="test-user"), \
                     patch("app.services.provider_http.HTTPSConnection") as connect:
                 WorkflowOrchestrator(db, self.cipher).run_full_cycle(tid, 1, delay=0)
                 connect.assert_not_called()
