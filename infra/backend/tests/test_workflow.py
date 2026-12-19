@@ -35,7 +35,12 @@ class WorkflowTests(unittest.TestCase):
 
     def tearDown(self):
         with SessionLocal.begin() as db:
-            db.execute(delete(Pairing).where(Pairing.email == self.email))
+            db.execute(delete(Pairing).where(Pairing.email.like(self.email + "%")))
+
+    def created_email(self, index: int = 1) -> str:
+        """Адрес задачи, который сервер сохраняет: имя получает нумерацию."""
+        base = self.email.split("@")[0]
+        return f"{base}{index}@{self.email.split('@')[1]}"
 
     def request(self, path, payload=None, *, expected=200, authorized=False):
         headers = {"Content-Type": "application/json"}
@@ -200,7 +205,7 @@ class WorkflowTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as exc:
                 create_new_task(NewTask(email=self.email, password=self.secret), db)
             self.assertEqual(exc.exception.status_code, 503)
-            row = db.scalar(select(Pairing).where(Pairing.email == self.email))
+            row = db.scalar(select(Pairing).where(Pairing.email == self.created_email()))
             self.assertEqual(row.status, Status.FAILED_QUEUE)
             self.assertTrue(row.can_retry)
             publish.assert_called_once_with(row.id, 1)
@@ -218,7 +223,7 @@ class WorkflowTests(unittest.TestCase):
             result = create_new_task(
                 NewTask(email=self.email, password=self.secret, mode="live"), db)
             self.assertEqual(result.source, "live")
-            row = db.scalar(select(Pairing).where(Pairing.email == self.email))
+            row = db.scalar(select(Pairing).where(Pairing.email == self.created_email()))
             self.assertEqual(row.details.get("source"), "live")
 
     def test_activity_shows_visual_steps_for_live(self):
