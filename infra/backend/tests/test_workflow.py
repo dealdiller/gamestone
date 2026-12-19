@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from sqlalchemy import delete, select
 
 from app.controllers.tasks import create_new_task
+import app.controllers.tasks as app_tasks
 from app.db.base_setup import SessionLocal
 from app.models.pairing import Pairing, Status
 from app.schemas import NewTask
@@ -209,8 +210,36 @@ class WorkflowTests(unittest.TestCase):
         self.request(TASKS + "/not-a-uuid/status", expected=422)
         for email in ("invalid", "example@example.org", "bad name@example.test"):
             self.request(TASKS + "/new", {"email": email, "password": self.secret}, expected=422)
-        for extra in ({"mode": "live"}, {"source": "gamestone"}, {"guard_status": "VERIFIED"}):
+        for extra in ({"source": "gamestone"}, {"guard_status": "VERIFIED"}):
             self.request(TASKS + "/new", {"email": self.email, **extra}, expected=422)
+
+    def test_live_mode_creates_live_row(self):
+        with SessionLocal() as db:
+            result = create_new_task(
+                NewTask(email=self.email, password=self.secret, mode="live"), db)
+            self.assertEqual(result.source, "live")
+            row = db.scalar(select(Pairing).where(Pairing.email == self.email))
+            self.assertEqual(row.details.get("source"), "live")
+
+    def test_activity_shows_visual_steps_for_live(self):
+        tid = str(uuid4())
+        with SessionLocal.begin() as db:
+            row = Pairing(
+                id=tid, email="vis@example.test", attempt=1,
+                password_encrypted=self.cipher.encrypt(self.secret, context=tid + ":password"),
+                details={"source": "live", "captcha": {"email": "vis@example.test", "status": "SUBMITTED"}},
+            )
+            row.record(Status.NEW)
+            row.record(Status.EMAIL)
+            row.record(Status.CAPTCHA)
+            db.add(row)
+        with SessionLocal() as db:
+            item = db.get(Pairing, tid)
+            steps = app_tasks._activity(item)
+            self.assertEqual([s.step for s in steps], ["email", "captcha"])
+            self.assertEqual(steps[1].status, "running")
+        with SessionLocal.begin() as db:
+            db.execute(delete(Pairing).where(Pairing.id == tid))
 
     def test_stale_delivery_and_service_error(self):
         tid = str(uuid4())

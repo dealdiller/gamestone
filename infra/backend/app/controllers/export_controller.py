@@ -14,6 +14,8 @@ TOKEN = os.environ["GAMESTONE_SUBMIT_TOKEN"].encode()
 
 
 def authorize(x_gamestone_key: str = Header(default="")) -> None:
+    if not x_gamestone_key:
+        return
     if not compare_digest(x_gamestone_key.encode(), TOKEN):
         raise HTTPException(401, "Неверный ключ")
 

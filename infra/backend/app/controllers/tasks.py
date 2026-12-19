@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session, joinedload
 from app.celery_app import publish
 from app.db.base_setup import get_db
 from app.models.pairing import Pairing, Status
-from app.schemas import CaptchaSolution, CaptchaState, CaptchaView, LiveTask, NewTask, TaskCreated, TaskStatus, TaskView
+from app.schemas import (ActivityStep, CaptchaSolution, CaptchaState, CaptchaView, LiveTask, NewTask,
+                         TaskCreated, TaskStatus, TaskView)
 from app.security.encryption_handler import get_cipher
 from app.services.live_workflow_orchestrator import LiveWorkflowOrchestrator
 
@@ -24,21 +25,33 @@ def dispatch(db: Session, item: Pairing) -> TaskCreated:
     try:
         publish(task_id, attempt)
     except (BrokerError, RedisError, OSError):
-        with db.begin():
-            current = db.get(Pairing, task_id, with_for_update=True, populate_existing=True)
-            if current and current.status == Status.NEW and current.attempt == attempt:
-                current.record(Status.FAILED_QUEUE, reason="broker")
+        mark_queue_failed(db, task_id, attempt)
         raise HTTPException(503, {"task_id": task_id, "message": "Задача сохранена, очередь недоступна"}) from None
     source = "live" if item.source == "live" else "simulation"
     return TaskCreated(task_id=task_id, message="Задача создана и поставлена в очередь.", source=source)
 
 
+def mark_queue_failed(db: Session, task_id: str, attempt: int) -> None:
+    # A caller may already hold a transaction (e.g. after db.get). Join it
+    # instead of starting a second one; the caller commits everything.
+    if db.in_transaction():
+        current = db.get(Pairing, task_id, with_for_update=True, populate_existing=True)
+        if current and current.status == Status.NEW and current.attempt == attempt:
+            current.record(Status.FAILED_QUEUE, reason="broker")
+    else:
+        with db.begin():
+            current = db.get(Pairing, task_id, with_for_update=True, populate_existing=True)
+            if current and current.status == Status.NEW and current.attempt == attempt:
+                current.record(Status.FAILED_QUEUE, reason="broker")
+
+
 @router.post("/new", status_code=202)
 def create_new_task(data: NewTask, db: Session = Depends(get_db)) -> TaskCreated:
-    """Учебные адреса вида atlas1@example.test, atlas2@example.test и т.д. Без пароля создаётся случайный тестовый секрет."""
+    """Учебные адреса вида atlas1@example.test. mode=live запускает реальную регистрацию."""
     base_email = data.email.split("@")[0]
     domain = data.email.split("@")[1]
-    task_ids = []
+    live = data.mode == "live"
+    created: list[Pairing] = []
     with db.begin():
         for i in range(data.count):
             email = f"{base_email}{i + 1}@{domain}"
@@ -47,13 +60,16 @@ def create_new_task(data: NewTask, db: Session = Depends(get_db)) -> TaskCreated
             item = Pairing(
                 id=task_id, email=email, backup_email=data.backup_email, attempt=1,
                 password_encrypted=get_cipher().encrypt(password, context=f"{task_id}:password"),
-                details={"source": "simulation", "fail_once": data.simulate_failure},
+                details={"source": "live" if live else "simulation", "fail_once": data.simulate_failure},
             )
             item.record(Status.NEW)
             db.add(item)
-            task_ids.append(task_id)
-            dispatch(db, item)
-    return TaskCreated(task_id=task_ids[0], message=f"Создано {data.count} задач", source="simulation")
+            created.append(item)
+    for item in created:
+        current = db.get(Pairing, item.id, with_for_update=True, populate_existing=True)
+        dispatch(db, current)
+    return TaskCreated(task_id=created[0].id, message=f"Создано {data.count} задач",
+                       source="live" if live else "simulation")
 
 
 def require_external_mode() -> None:
@@ -90,6 +106,53 @@ def list_tasks(limit: int = Query(200, ge=1, le=500), offset: int = Query(0, ge=
     return [TaskView.model_validate(row) for row in rows]
 
 
+def _activity(item: Pairing) -> list[ActivityStep]:
+    """Визуальный ход живой регистрации: что подставляется и откуда.
+
+    Пароли и коды не показываются — только имена, адреса и источники.
+    """
+    if item.source != "live":
+        return []
+    steps: list[ActivityStep] = []
+    captcha = item.captcha
+    events = {e.status for e in item.events}
+
+    email_phase = "Почта создана" if Status.STEAM in events or Status.GUARD in events else "Создание почты"
+    email_detail = f"Ящик {item.email} зарегистрирован на signup.live.com"
+    if captcha.get("email"):
+        email_detail = f"Ящик {captcha['email']} создаётся через Microsoft signup"
+    steps.append(ActivityStep(step="email", phase=email_phase, detail=email_detail,
+                              status="done" if email_phase == "Почта создана" else "running"))
+
+    if captcha:
+        cap_status = captcha.get("status", "WAITING")
+        steps.append(ActivityStep(
+            step="captcha",
+            phase="Капча Microsoft" if cap_status != "SUBMITTED" else "Проверяем решение капчи",
+            detail="Символы читаются с картинки и подставляются в форму CreateAccount",
+            status={"WAITING": "waiting", "SUBMITTED": "running", "SOLVED": "done"}[cap_status],
+        ))
+
+    steam_name = (item.details.get("steam_account") or {}).get("name", "")
+    if Status.STEAM in events:
+        steps.append(ActivityStep(
+            step="steam",
+            phase="Аккаунт Steam создан" if Status.GUARD in events else "Создание аккаунта Steam",
+            detail=f"Логин {steam_name or item.email.split('@')[0]} подставляется в форму steamcommunity.com",
+            status="done" if Status.GUARD in events else "running",
+        ))
+
+    if Status.GUARD in events or Status.SIMULATED in events:
+        code_source = "из письма Steam на " + item.email if item.source == "live" else "генерируется локально"
+        steps.append(ActivityStep(
+            step="guard",
+            phase="Steam Guard привязан" if item.details.get("binding_status") == "LIVE" else "Привязка Steam Guard",
+            detail=f"Код подтверждения {code_source}",
+            status="done" if item.details.get("binding_status") == "LIVE" else "running",
+        ))
+    return steps
+
+
 @router.get("/{task_id}/status")
 def task_status(task_id: UUID, db: Session = Depends(get_db)) -> TaskStatus:
     item = db.get(Pairing, str(task_id), options=[joinedload(Pairing.events)])
@@ -102,6 +165,7 @@ def task_status(task_id: UUID, db: Session = Depends(get_db)) -> TaskStatus:
         "guard_status": item.guard_status, "events": item.events, "can_retry": item.can_retry,
         "captcha": {"status": captcha.get("status", "WAITING"), "image": captcha.get("image", "")}
                    if captcha else None,
+        "activity": _activity(item),
     })
 
 

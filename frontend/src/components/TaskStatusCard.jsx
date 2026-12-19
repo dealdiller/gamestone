@@ -79,6 +79,27 @@ function CaptchaPanel({ task, onUpdated }) {
   );
 }
 
+function ActivityPanel({ steps }) {
+  if (!steps.length) return null;
+  return (
+    <section className="activity" aria-label="Ход регистрации">
+      <h3>Как это происходит</h3>
+      <ol>
+        {steps.map((step, i) => (
+          <li key={i} className={step.status}>
+            <span className="step">{step.status === "done" ? <Check size={18} /> :
+              step.status === "waiting" ? <Minus size={18} /> : <LoaderCircle size={18} />}</span>
+            <div>
+              <div>{step.phase}</div>
+              <small>{step.detail}</small>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 export default function TaskStatusCard({ task, revision, onUpdated, now }) {
   const { data, error } = usePolling("/api/v1/tasks/" + task.id + "/status", revision);
   const [copied, setCopied] = useState(false);
@@ -137,6 +158,7 @@ export default function TaskStatusCard({ task, revision, onUpdated, now }) {
           : "Результат требует проверки. Данных для подтверждения завершения недостаточно."}
       </p>}
       <h3>{task.source === "simulation" ? "История симуляции" : "История процесса"}</h3>
+      <ActivityPanel steps={data?.activity ?? []} />
       {error && <p className="notice" role="alert">Не удалось обновить историю. Повторяем запрос.</p>}
       {!data && !error && <p className="hint">Загружаем историю…</p>}
       {status === "WAITING_CAPTCHA" && data?.captcha &&

@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator, model_validator
 
 from app.models.pairing import Status
 
@@ -23,6 +23,15 @@ class NewTask(BaseModel):
     password: Password | None = None
     count: int = Field(default=1, ge=1, le=50, description="Сколько задач создать")
     simulate_failure: Literal["email", "steam", "2fa"] | None = None
+    mode: Literal["demo", "live"] = Field(default="demo",
+                                          description="demo — учебный запуск, live — реальная регистрация")
+
+    @model_validator(mode="after")
+    def check_mode(self):
+        from app.services.live_workflow_orchestrator import LiveWorkflowOrchestrator
+        if self.mode == "live" and not LiveWorkflowOrchestrator.enabled():
+            raise ValueError("Внешний режим отключён")
+        return self
 
 
 class LiveTask(BaseModel):
@@ -85,17 +94,28 @@ class CaptchaView(BaseModel):
     image: str = Field(description="Путь к картинке капчи на сервере")
 
 
+class TaskCreated(BaseModel):
+    task_id: UUID
+    message: str
+    source: Literal["simulation", "live"]
+
+
+class ActivityStep(BaseModel):
+    """Один шаг живой регистрации для визуального показа."""
+
+    step: Literal["email", "captcha", "steam", "guard"]
+    phase: str = Field(description="Что происходит прямо сейчас")
+    detail: str = Field(description="Что подставляется и откуда")
+    status: Literal["running", "done", "waiting", "failed"]
+
+
 class TaskStatus(TaskView):
     guard_status: Literal["SIMULATED", "UNVERIFIED", "LIVE"]
     logs: list[EventView] = Field(validation_alias="events")
     can_retry: bool
     captcha: CaptchaView | None = None
-
-
-class TaskCreated(BaseModel):
-    task_id: UUID
-    message: str
-    source: Literal["simulation", "live"]
+    activity: list[ActivityStep] = Field(default_factory=list,
+                                         description="Визуальный ход живой регистрации")
 
 
 class CaptchaState(BaseModel):
